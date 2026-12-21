@@ -1,8 +1,14 @@
 # Zippto | After midnight
 
+[**Open live dashboard ↗**](https://zippto-night-shift-analysis-ondjbaqebwxjah899f92yl.streamlit.app/) · [**Read the CFO memo**](NightShift.pdf)
+
 The waiver generated 97 extra night orders per 1,000 assigned users over eight weeks. By week eight the weekly gap was effectively zero. The most useful question for operations is which stores can support paid delivery.
 
-[Read the CFO memo and analysis](NightShift.pdf) · [12 answers and SQL](answers.csv) · [City scenario](paid.csv)
+[12 answers and SQL](answers.csv) · [City scenario](paid.csv)
+
+## Explore the dashboard
+
+Start with Night selected. Compare weekly demand with contribution per order, then choose a city and break it down by store. The hourly view shows when losses concentrate. Open Fee experiment for the full randomized comparison.
 
 ## Reproduce
 
