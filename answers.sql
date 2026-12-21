@@ -1,0 +1,12 @@
+select count(*) from clean;
+select city,round(sum(gmv-refund),2) net_gmv from post group by city order by 2 desc;
+select 100*avg((hr<4)::int) from post;
+select band,avg(gmv) from post group by band;
+select band,100*avg(punctual::int) from post group by band;
+select band,avg(cm) from post group by band;
+select city,avg(cm) from post where hr<4 group by city order by 2 limit 1;
+select 100*avg((n>=2)::int) from (select customer_id,count(*) n from post where hr<4 group by 1);
+select band,100*sum(refund)/sum(gmv) from post group by band;
+select count(*)-count(distinct order_id) from raw;
+select count(*) from raw where ends_with(created_at,'Z');
+with rates as (select a.experiment_group g,count(p.order_id)/count(distinct a.customer_id) r from arms a left join post p on p.customer_id=a.customer_id and p.hr<4 group by 1), pair as (select max(r) filter(g='free_delivery') as waived,max(r) filter(g='control') as paid from rates) select *,100*(waived/paid-1) lift_pct from pair;

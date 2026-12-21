@@ -1,0 +1,6 @@
+pandas>=2.2,<3
+numpy>=1.26
+scipy>=1.13
+duckdb>=1.4
+streamlit>=1.52
+pyarrow>=16

@@ -1,0 +1,13 @@
+Measure,Answer,DuckDB SQL
+"Delivered, 16 weeks",316981,select count(*) from clean
+Net GMV ranked (INR),"Bengaluru 32,123,771.74 | Mumbai 29,164,027.49 | Gurugram 17,017,372.66 | Hyderabad 16,815,852.52","select city,round(sum(gmv-refund),2) net_gmv from post group by city order by 2 desc"
+Night share %,16.890391,select 100*avg((hr<4)::int) from post
+AOV (INR),Night 475.075972 | Day 575.300771,"select band,avg(gmv) from post group by band"
+On time %,Day 66.584016 | Night 80.31217,"select band,100*avg(punctual::int) from post group by band"
+CM/order (INR),Night -21.521775 | Day 97.174278,"select band,avg(cm) from post group by band"
+Worst night city,Hyderabad -52.143089,"select city,avg(cm) from post where hr<4 group by city order by 2 limit 1"
+Night repeat %,85.715879,"select 100*avg((n>=2)::int) from (select customer_id,count(*) n from post where hr<4 group by 1)"
+Refund %,Night 2.718752 | Day 1.810398,"select band,100*sum(refund)/sum(gmv) from post group by band"
+Duplicate rows,3702,select count(*)-count(distinct order_id) from raw
+UTC rows,102224,"select count(*) from raw where ends_with(created_at,'Z')"
+Free / paid / lift %,0.746706 0.650129 14.854998,"with rates as (select a.experiment_group g,count(p.order_id)/count(distinct a.customer_id) r from arms a left join post p on p.customer_id=a.customer_id and p.hr<4 group by 1), pair as (select max(r) filter(g='free_delivery') as waived,max(r) filter(g='control') as paid from rates) select *,100*(waived/paid-1) lift_pct from pair"
