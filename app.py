@@ -57,26 +57,26 @@ import altair as alt
 
 st.html("""<style>
 [data-testid="stMainBlockContainer"]{padding-top:4rem;max-width:1460px}
-[data-testid="stMetric"]{border-top:1px solid #394453;padding:8px 0}
+[data-testid="stMetric"]{border-top:1px solid #D7C9C9;padding:8px 0}
 [data-testid="stMetricValue"]{font: 500 clamp(21px,2.1vw,33px) Georgia,serif;letter-spacing:-.03em}
-.ledger{border-top:4px solid #4095FF;padding:12px 0 4px}
+.ledger{border-top:4px solid #532D50;padding:12px 0 4px}
 .ledger b,.receipt b,.stamp{font:600 11px monospace;letter-spacing:.11em;text-transform:uppercase}
 .ledger strong{display:block;font:normal clamp(38px,5vw,70px)/1.17 Georgia,serif;letter-spacing:-.055em}
-.ledger em{color:#F4B74A}
-.receipt{background:#222A35;color:#F2F6FC;padding:23px 26px;display:flex;gap:22px;flex-wrap:wrap;align-items:center;border-bottom:4px solid #428BFF}
+.ledger em{color:#9F402A}
+.receipt{background:#40233F;color:#FFF9EE;padding:23px 26px;display:flex;gap:22px;flex-wrap:wrap;align-items:center;border-bottom:4px solid #CA9251}
 .receipt section{flex:1;min-width:190px}
-.receipt b{color:#80B8FF}
+.receipt b{color:#F9CE91}
 .receipt strong{display:block;font:normal 34px Georgia;margin:6px 0}
-.receipt small{color:#C4D1E2}
+.receipt small{color:#EEDFE9}
 .slip{flex:1;min-width:195px;font:14px monospace}
 .slip div{display:flex;justify-content:space-between;padding:6px 0;gap:10px}
-.slip div:last-child{border-top:1px dashed #56657B;color:#FFD17B}
-.track{height:10px;background:#3A4556;position:relative;margin:9px 0}
-.track:after{content:"";position:absolute;height:18px;top:-4px;width:2px;background:#F5F7FF;left:var(--target)}
-.track span{display:block;height:100%;background:#EBAA40}
-.track .met{background:#4A9BFF}
-.branch{padding:12px 0;border-top:1px solid #394453;display:grid;grid-template-columns:minmax(92px,1fr) 3fr minmax(85px,1fr);gap:16px;align-items:center;font-size:14px}
-.branch small{display:block;font-size:12px;color:#B7C6D8}
+.slip div:last-child{border-top:1px dashed #AC869B;color:#A9E5D4}
+.track{height:10px;background:#E7DDD5;position:relative;margin:9px 0}
+.track:after{content:"";position:absolute;height:18px;top:-4px;width:2px;background:#28192A;left:var(--target)}
+.track span{display:block;height:100%;background:#B64E32}
+.track .met{background:#116D64}
+.branch{padding:12px 0;border-top:1px solid #D7C9C9;display:grid;grid-template-columns:minmax(92px,1fr) 3fr minmax(85px,1fr);gap:16px;align-items:center;font-size:14px}
+.branch small{display:block;font-size:12px;color:#67545F}
 @media(max-width:550px){.branch{gap:6px;font-size:12px}.receipt{padding:15px}.branch small{font-size:11px}}
 </style><div class="ledger"><b>Zippto　 /　 Operations review　 ·　 Sep–Nov 2026</b>
 <strong>The <em>4 AM</em> ledger</strong></div>""")
@@ -86,8 +86,8 @@ st.sidebar.link_button(
 )
 st.sidebar.caption("Order filters apply to the ledger. Store × week uses city, store and week. The experiment and report use the full study.")
 ops, shifts, test, report = st.tabs(["Order ledger", "Store × week", "Fee experiment", "Report & SQL"])
-blue = "#4A9BFF"
-amber = "#F1B44B"
+teal = "#116D64"
+rust = "#B64E32"
 
 
 def plot(chart, height=245):
@@ -95,8 +95,8 @@ def plot(chart, height=245):
         chart.properties(height=height)
         .configure(background="transparent")
         .configure_view(stroke=None)
-        .configure_axis(gridColor="#3B4656", labelColor="#D5DFEC", titleColor="#D5DFEC", domainColor="#526075", tickColor="#526075", labelFontSize=12, title=None)
-        .configure_legend(labelColor="#D5DFEC", titleColor="#D5DFEC"),
+        .configure_axis(gridColor="#E4DAD4", labelColor="#483545", titleColor="#483545", domainColor="#B7A8AF", tickColor="#B7A8AF", labelFontSize=12, title=None)
+        .configure_legend(labelColor="#483545", titleColor="#483545"),
         width="stretch",
         theme=None,
     )
@@ -187,7 +187,7 @@ with ops:
             )
             plot(
                 base.mark_line(
-                    color=blue,
+                    color=teal,
                     strokeWidth=3,
                     point=alt.OverlayMarkDef(filled=True, size=75),
                 )
@@ -214,7 +214,7 @@ with ops:
                     y=alt.Y("Segment:O", sort="ascending" if field == "hr" else "-x"),
                     x="CM/order ₹:Q",
                     color=alt.condition(
-                        alt.datum["CM/order ₹"] < 0, alt.value(amber), alt.value(blue)
+                        alt.datum["CM/order ₹"] < 0, alt.value(rust), alt.value(teal)
                     ),
                     tooltip=["Segment:O", "Orders", "CM/order ₹", "Total CM ₹"],
                 )
@@ -296,7 +296,7 @@ with shifts:
         )
         winners = (grid.groupby("store_id").Contribution.sum() >= 0).sum()
         st.write(
-            f"**{winners} of {n.store_id.nunique()} stores** covered their costs over the selected weeks. Blue cells show a surplus. Amber cells show a loss."
+            f"**{winners} of {n.store_id.nunique()} stores** covered their costs over the selected weeks. Teal cells show a surplus. Rust cells show a loss."
         )
         grid["Store"] = grid.city + " · " + grid.store_id
         grid["Starting"] = pd.to_datetime("2026-" + grid.Week).dt.strftime("%d %b")
@@ -321,12 +321,12 @@ with shifts:
                 alt.Tooltip("Contribution:Q", format=",.2f", title="Contribution ₹"),
             ],
         )
-        cells = layer.mark_rect(stroke="#171B23", strokeWidth=2).encode(
+        cells = layer.mark_rect(stroke="#FBF8F2", strokeWidth=2).encode(
             color=alt.Color(
                 "Contribution:Q",
                 scale=alt.Scale(
                     domain=[-10000, 0, 3000],
-                    range=["#865015", "#414B5A", "#175EAA"],
+                    range=["#E49A7D", "#F4EADE", "#79BEB1"],
                     clamp=True,
                 ),
                 legend=None,
@@ -334,7 +334,7 @@ with shifts:
         )
         plot(
             cells
-            + layer.mark_text(fontSize=10, color="#F8FAFF").encode(text="Amount:N"),
+            + layer.mark_text(fontSize=10, color="#2C1B29").encode(text="Amount:N"),
             len(n.store_id.unique()) * 34,
         )
         st.caption("Amounts in rupees. Hover for order count and exact contribution.")
@@ -370,7 +370,7 @@ with test:
                 color=alt.Color(
                     "Group:N",
                     scale=alt.Scale(
-                        domain=["Control", "Free"], range=["#F3B448", blue]
+                        domain=["Control", "Free"], range=["#77436F", teal]
                     ),
                     legend=alt.Legend(orient="top", title=None),
                 ),
