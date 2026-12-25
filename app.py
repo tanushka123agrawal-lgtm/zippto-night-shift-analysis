@@ -12,7 +12,8 @@ def load():
     return data
 
 
-d = load()
+all_orders = load()
+d = all_orders.copy()
 st.sidebar.header("Order filters")
 for col, label in [
     ("city", "City"),
@@ -22,11 +23,13 @@ for col, label in [
     ("store_id", "Store"),
 ]:
     choices = st.sidebar.multiselect(
-        label, sorted(d[col].unique()), default=["Night"] if col == "band" else []
+        label, sorted(all_orders[col].unique()), default=["Night"] if col == "band" else [], key=f"filter_{col}"
     )
     if choices:
         d = d[d[col].isin(choices)]
 selected_stores = choices
+selected_cities = st.session_state.filter_city
+selected_weeks = st.session_state.filter_Week
 st.sidebar.caption(
     "Clear a filter to include all. Night runs from midnight until 04:00 IST, exclusive."
 )
@@ -45,6 +48,8 @@ def summarize(x):
 
 
 def grouped(field):
+    if d.empty:
+        return pd.DataFrame(columns=list(summarize(d))).rename_axis(field)
     return pd.DataFrame({k: summarize(x) for k, x in d.groupby(field)}).T.round(2)
 
 
@@ -106,168 +111,175 @@ def coverage(data):
 
 
 with ops:
-    v = summarize(d)
-    scope = " + ".join(sorted(d.band.unique()))
-    total = d.cm.sum()
-    shifts_selected = d.Week.nunique() * 7 * d.store_id.nunique()
-    eligible = night_only and both_arms
-    if eligible:
-        bill = 2300 * shifts_selected
-        before = total + bill
-        lines = [
-            ("Before store cost", f"₹{before/len(d):,.2f}"),
-            ("Store cost", f"−₹{bill/len(d):,.2f}"),
-            ("Per order", f"₹{total/len(d):,.2f}"),
-        ]
-        note = f"{coverage(d):.1f}% of store costs covered across {shifts_selected:,} store-nights"
+    if d.empty:
+        st.info("No orders match these filters. Change the city, hour band, week, assignment or store. The full-study tabs are still available.")
     else:
-        lines = [
-            ("Orders", f"{len(d):,}"),
-            ("Per order", f"₹{d.cm.mean():,.2f}"),
-            ("On time", f"{100*d.punctual.mean():.1f}%"),
-        ]
-        note = "Contribution after allocated costs for the selected orders"
-    rows = "".join(f"<div>{k}<span>{value}</span></div>" for k, value in lines)
-    st.html(
-        f"""<div class="receipt"><section><b>{scope}　 /　 Contribution {'loss' if total<0 else 'surplus'}</b>
-    <strong>₹{abs(total):,.0f}</strong><small>{note}</small></section><div class="slip">{rows}</div></div>"""
-    )
-    if eligible:
-        st.markdown("#### Which cities cover the night shift?")
-        st.caption(
-            "The black tick marks 100% of the ₹2,300 nightly bill per store. The gap assumes the current basket and fee mix stays the same."
+        v = summarize(d)
+        scope = " + ".join(sorted(d.band.unique()))
+        total = d.cm.sum()
+        shifts_selected = d.Week.nunique() * 7 * d.store_id.nunique()
+        eligible = night_only and both_arms
+        if eligible:
+            bill = 2300 * shifts_selected
+            before = total + bill
+            lines = [
+                ("Before store cost", f"₹{before/len(d):,.2f}"),
+                ("Store cost", f"−₹{bill/len(d):,.2f}"),
+                ("Per order", f"₹{total/len(d):,.2f}"),
+            ]
+            note = f"{coverage(d):.1f}% of store costs covered across {shifts_selected:,} store-nights"
+        else:
+            lines = [
+                ("Orders", f"{len(d):,}"),
+                ("Per order", f"₹{d.cm.mean():,.2f}"),
+                ("On time", f"{100*d.punctual.mean():.1f}%"),
+            ]
+            note = "Contribution after allocated costs for the selected orders"
+        rows = "".join(f"<div>{k}<span>{value}</span></div>" for k, value in lines)
+        st.html(
+            f"""<div class="receipt"><section><b>{scope}　 /　 Contribution {'loss' if total<0 else 'surplus'}</b>
+        <strong>₹{abs(total):,.0f}</strong><small>{note}</small></section><div class="slip">{rows}</div></div>"""
         )
-        cities = sorted(
-            [(coverage(x), city, x) for city, x in d.groupby("city")], reverse=True
-        )
-        limit = max(110, cities[0][0] * 1.05)
-        cards = []
-        for rate, city, x in cities:
-            count = x.store_id.nunique() * x.Week.nunique() * 7
-            volume = len(x) / count
-            gap = volume * (100 / rate - 1)
-            cards.append(
-                f"""<div class="branch"><div><b>{city}</b><small>{volume:.1f} orders/shift</small></div>
-            <div><div class="track" style="--target:{10000/limit}%"><span class="{'met' if rate>=100 else ''}" style="width:{100*rate/limit}%"></span></div>
-            <small>{abs(gap):.1f} orders {'above' if rate>=100 else 'short of'} break-even per shift</small></div>
-            <div style="text-align:right"><b>{rate:.1f}%</b><small>₹{x.cm.mean():.2f}/order</small></div></div>"""
+        if eligible:
+            st.markdown("#### Which cities cover the night shift?")
+            st.caption(
+                "The black tick marks 100% of the ₹2,300 nightly bill per store. The gap assumes the current basket and fee mix stays the same."
             )
-        st.html("".join(cards))
-    else:
-        st.caption(
-            "Choose Night and clear Assignment to compare store costs with the contribution earned across both groups."
-        )
-    for j, (key, val) in enumerate(list(v.items())[:6]):
-        if j % 3 == 0:
-            cols = st.columns(3)
-        cols[j % 3].metric(key, f"{val:,.0f}" if j < 2 else f"{val:,.2f}")
-    st.caption(
-        "Repeat is the share of buyers with 2+ orders in this selection. Fixed costs retain their original store-night allocation."
-    )
-    left, right = st.columns(2)
-    with left.container(border=True):
-        st.markdown("**Weekly performance**")
-        metric = st.selectbox("Trend measure", list(v), label_visibility="collapsed")
-        weekly = grouped("Week").rename_axis("Week").reset_index()
-        weekly["Week"] = pd.to_datetime("2026-" + weekly.Week).dt.strftime("%d %b")
-        base = alt.Chart(weekly).encode(
-            x=alt.X("Week:N", sort=None, axis=alt.Axis(labelAngle=-38)),
-            y=alt.Y(metric + ":Q", scale=alt.Scale(zero=False)),
-            tooltip=["Week", metric],
-        )
-        plot(
-            base.mark_line(
-                color=green,
-                strokeWidth=3,
-                point=alt.OverlayMarkDef(filled=True, size=75),
+            cities = sorted(
+                [(coverage(x), city, x) for city, x in d.groupby("city")], reverse=True
             )
-        )
-    with right.container(border=True):
-        st.markdown("**Contribution per order · ₹**")
-        field = st.selectbox(
-            "Break down by",
-            ["city", "store_id", "hr", "experiment_group", "band"],
-            format_func={
-                "city": "City",
-                "store_id": "Store",
-                "hr": "Hour (IST)",
-                "experiment_group": "Assignment",
-                "band": "Day / night",
-            }.get,
-            label_visibility="collapsed",
-        )
-        frame = grouped(field).rename_axis("Segment").reset_index()
-        bars = (
-            alt.Chart(frame)
-            .mark_bar(size=17, cornerRadius=3)
-            .encode(
-                y=alt.Y("Segment:O", sort="ascending" if field == "hr" else "-x"),
-                x="CM/order ₹:Q",
-                color=alt.condition(
-                    alt.datum["CM/order ₹"] < 0, alt.value(rust), alt.value(green)
-                ),
-                tooltip=["Segment:O", "Orders", "CM/order ₹", "Total CM ₹"],
-            )
-        )
-        plot(bars, max(245, len(frame) * 24))
-    st.subheader("Operating detail")
-    st.dataframe(grouped(field), width="stretch")
-    st.download_button("Download breakdown", grouped(field).to_csv(), "breakdown.csv")
-    st.subheader("Ask the selection")
-    st.caption(
-        "Rule-based lookup. Try “Which store has the lowest margin?” or “Show repeat by week”."
-    )
-    if q := st.chat_input("Ask about one KPI"):
-        st.chat_message("user").write(q)
-        q = q.lower()
-        match = next(
-            (
-                v
-                for p, v in [
-                    ("repeat", "Repeat %"),
-                    ("on.?time", "On time %"),
-                    ("aov|basket", "AOV ₹"),
-                    ("gmv", "GMV ₹"),
-                    ("total margin", "Total CM ₹"),
-                    ("margin|cm", "CM/order ₹"),
-                    ("order", "Orders"),
-                ]
-                if re.search(p, q)
-            ),
-            None,
-        )
-        by = next(
-            (
-                v
-                for p, v in [
-                    ("store", "store_id"),
-                    ("week", "Week"),
-                    ("hour", "hr"),
-                    ("city|cities", "city"),
-                    ("group", "experiment_group"),
-                ]
-                if re.search(p, q)
-            ),
-            None,
-        )
-        with st.chat_message("assistant"):
-            if not match:
-                st.write("Choose orders, GMV, AOV, margin, repeat or on-time.")
-            elif by:
-                st.dataframe(
-                    grouped(by)[[match]].sort_values(
-                        match, ascending=bool(re.search("low|least|worst", q))
-                    )
+            limit = max(110, cities[0][0] * 1.05)
+            cards = []
+            for rate, city, x in cities:
+                count = x.store_id.nunique() * x.Week.nunique() * 7
+                volume = len(x) / count
+                gap = volume * (100 / rate - 1)
+                cards.append(
+                    f"""<div class="branch"><div><b>{city}</b><small>{volume:.1f} orders/shift</small></div>
+                <div><div class="track" style="--target:{10000/limit}%"><span class="{'met' if rate>=100 else ''}" style="width:{100*rate/limit}%"></span></div>
+                <small>{abs(gap):.1f} orders {'above' if rate>=100 else 'short of'} break-even per shift</small></div>
+                <div style="text-align:right"><b>{rate:.1f}%</b><small>₹{x.cm.mean():.2f}/order</small></div></div>"""
                 )
-            else:
-                st.write(f"{match} in current filters = {values[match]:,.2f}")
+            st.html("".join(cards))
+        else:
+            st.caption(
+                "Choose Night and include both assignments to compare store costs with the contribution earned across both groups."
+            )
+        for j, (key, val) in enumerate(list(v.items())[:6]):
+            if j % 3 == 0:
+                cols = st.columns(3)
+            cols[j % 3].metric(key, f"{val:,.0f}" if j < 2 else f"{val:,.2f}")
+        st.caption(
+            "Repeat is the share of buyers with 2+ orders in this selection. Fixed costs retain their original store-night allocation."
+        )
+        left, right = st.columns(2)
+        with left.container(border=True):
+            st.markdown("**Weekly performance**")
+            metric = st.selectbox("Trend measure", list(v), label_visibility="collapsed")
+            weekly = grouped("Week").rename_axis("Week").reset_index()
+            weekly["Week"] = pd.to_datetime("2026-" + weekly.Week).dt.strftime("%d %b")
+            base = alt.Chart(weekly).encode(
+                x=alt.X("Week:N", sort=None, axis=alt.Axis(labelAngle=-38)),
+                y=alt.Y(metric + ":Q", scale=alt.Scale(zero=False)),
+                tooltip=["Week", metric],
+            )
+            plot(
+                base.mark_line(
+                    color=green,
+                    strokeWidth=3,
+                    point=alt.OverlayMarkDef(filled=True, size=75),
+                )
+            )
+        with right.container(border=True):
+            st.markdown("**Contribution per order · ₹**")
+            field = st.selectbox(
+                "Break down by",
+                ["city", "store_id", "hr", "experiment_group", "band"],
+                format_func={
+                    "city": "City",
+                    "store_id": "Store",
+                    "hr": "Hour (IST)",
+                    "experiment_group": "Assignment",
+                    "band": "Day / night",
+                }.get,
+                label_visibility="collapsed",
+            )
+            frame = grouped(field).rename_axis("Segment").reset_index()
+            bars = (
+                alt.Chart(frame)
+                .mark_bar(size=17, cornerRadius=3)
+                .encode(
+                    y=alt.Y("Segment:O", sort="ascending" if field == "hr" else "-x"),
+                    x="CM/order ₹:Q",
+                    color=alt.condition(
+                        alt.datum["CM/order ₹"] < 0, alt.value(rust), alt.value(green)
+                    ),
+                    tooltip=["Segment:O", "Orders", "CM/order ₹", "Total CM ₹"],
+                )
+            )
+            plot(bars, max(245, len(frame) * 24))
+        st.subheader("Operating detail")
+        st.dataframe(grouped(field), width="stretch")
+        st.download_button("Download breakdown", grouped(field).to_csv(), "breakdown.csv")
+        st.subheader("Ask the selection")
+        st.caption(
+            "Rule-based lookup. Try “Which store has the lowest margin?” or “Show repeat by week”."
+        )
+        if q := st.chat_input("Ask about one KPI"):
+            st.chat_message("user").write(q)
+            q = q.lower()
+            match = next(
+                (
+                    v
+                    for p, v in [
+                        ("repeat", "Repeat %"),
+                        ("on.?time", "On time %"),
+                        ("aov|basket", "AOV ₹"),
+                        ("gmv", "GMV ₹"),
+                        ("total margin", "Total CM ₹"),
+                        ("margin|cm", "CM/order ₹"),
+                        ("order", "Orders"),
+                    ]
+                    if re.search(p, q)
+                ),
+                None,
+            )
+            by = next(
+                (
+                    v
+                    for p, v in [
+                        ("store", "store_id"),
+                        ("week", "Week"),
+                        ("hour", "hr"),
+                        ("city|cities", "city"),
+                        ("group", "experiment_group"),
+                    ]
+                    if re.search(p, q)
+                ),
+                None,
+            )
+            with st.chat_message("assistant"):
+                if not match:
+                    st.write("Choose orders, GMV, AOV, margin, repeat or on-time.")
+                elif by:
+                    st.dataframe(
+                        grouped(by)[[match]].sort_values(
+                            match, ascending=bool(re.search("low|least|worst", q))
+                        )
+                    )
+                else:
+                    st.write(f"{match} in current filters = {v[match]:,.2f}")
 with shifts:
     st.subheader("Which stores consistently cover costs?")
     st.caption(
         "Night orders only, both fee groups. City, store and week filters apply. Each cell shows one store’s contribution after seven nights of staffing."
     )
     n = load()
-    n = n[(n.band == "Night") & n.city.isin(d.city) & n.Week.isin(d.Week)]
+    n = n[n.band == "Night"]
+    if selected_cities:
+        n = n[n.city.isin(selected_cities)]
+    if selected_weeks:
+        n = n[n.Week.isin(selected_weeks)]
     if selected_stores:
         n = n[n.store_id.isin(selected_stores)]
     if n.empty:
@@ -434,7 +446,7 @@ Test fewer night stores in Gurugram and Hyderabad before renewing those shifts.
         ["From 28 September 2026",316981,143255,173726],
     ]
     st.dataframe(pd.DataFrame(audit, columns=["Action","Before","Affected","After"]), hide_index=True,width="stretch")
-    st.write("The first two checks overlap and count raw defects. Of 917 raw test flags, 17 were duplicates. App times are local. Ignoring the UTC offset changes 17,710 raw day/night labels. Night includes midnight and excludes 04:00 IST. Each −R refund matched one delivery using its original sale ID. Subtract its magnitude once without counting another order.")
+    st.write("The first two checks overlap and count raw defects. Of 917 raw test flags, 17 were duplicates. The test customer is absent from the experiment assignment; all non-test customer and store IDs map to their dimensions. App times are local. Ignoring the UTC offset changes 17,710 raw day/night labels. Night includes midnight and excludes 04:00 IST. Each −R refund matched one delivery using its original sale ID. Subtract its magnitude once without counting another order.")
     st.subheader("12 answers and SQL")
     st.caption("Run model.sql first in DuckDB. Expand each row below the table to read its full query. Q12 lists free delivery, control, then relative lift.")
     answers = pd.read_csv("answers.csv")
@@ -448,7 +460,7 @@ Test fewer night stores in Gurugram and Hyderabad before renewing those shifts.
             st.write(answer)
             st.code(sql, language="sql")
     st.subheader("AI use and verification")
-    st.write("AI helped write the SQL, Python tests, dashboard and report. The first deduplication used SELECT DISTINCT and left 339,116 rows for 336,547 event IDs. Order O0000129 appeared at 01:39:24 UTC and 07:09:24 IST with different city spellings. Comparing normalized timestamps and transaction fields confirmed 336,547 unique events. The corrected model keeps one per ID. Checks also reconcile the refund count, store bill and aggregate margin.")
+    st.write("AI helped write the SQL, Python tests, dashboard and report. The first deduplication used SELECT DISTINCT and left 339,116 rows for 336,547 event IDs. Order O0000129 appeared at 01:39:24 UTC and 07:09:24 IST with different city spellings. Comparing normalized timestamps and transaction fields confirmed 336,547 unique events. The corrected model keeps one per ID. Checks also reconcile the refund count, store bill and aggregate margin. A separate Pandas verification recomputes all 12 SQL answers from the raw data and compares dashboard totals. AI review also found a scalar chat question referring to an undefined variable; regression tests now exercise scalar and grouped questions, incompatible city/store selections, and each filter.")
     st.subheader("Daytime activity and four-week forecast")
     st.write("Night buyers averaged 3.439 daytime orders versus 3.437 for other assigned users. This is descriptive. The randomized daytime difference was +0.033 orders per user (95% CI −0.026 to +0.091).")
     st.dataframe(pd.read_csv("forecast.csv"),hide_index=True,width="stretch")
