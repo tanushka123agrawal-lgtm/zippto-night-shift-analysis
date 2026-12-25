@@ -79,7 +79,8 @@ st.sidebar.link_button(
     "Read the CFO memo ↗",
     "https://github.com/tanushka123agrawal-lgtm/zippto-night-shift-analysis/blob/main/NightShift.pdf",
 )
-ops, shifts, test = st.tabs(["Order ledger", "Store × week", "Fee experiment"])
+st.sidebar.caption("Order filters apply to the ledger. Store × week uses city, store and week. The experiment and report use the full study.")
+ops, shifts, test, report = st.tabs(["Order ledger", "Store × week", "Fee experiment", "Report & SQL"])
 green = "#087969"
 rust = "#C44930"
 
@@ -377,3 +378,78 @@ with test:
         "Eight-week contribution in ₹ if control behaviour scales to each city with the same stores open. Mumbai’s interval crosses zero."
     )
     st.dataframe(pd.read_csv("paid.csv").round(0), hide_index=True, width="stretch")
+
+    st.subheader("Randomisation and uncertainty")
+    st.write("""
+    Control had 20,902 users and free delivery had 21,098. Chi-square checks found
+    no clear imbalance in group size (p = .339) or city mix (p = .492).
+    Pre-launch orders per user were 3.414 and 3.408 (p = .826).
+    All delivered control night orders carried ₹25 and all treatment night orders carried ₹0.
+
+    The primary comparison includes non-buyers. Conversion means at least one night delivery.
+    Orders per buyer describe a selected group. Conversion and AOV intervals include zero.
+    The extra orders cost ₹12.48 per assigned user in variable night contribution
+    (95% CI for the change −₹14.16 to −₹10.80). Store bills remain fixed under either fee policy.
+
+    For each user we compared weekly averages in weeks 5–8 versus 1–4.
+    The treatment gap shrank by 11.92 deliveries per 1,000 users per week
+    (95% CI 7.92–15.93 fewer, p < .001). This is consistent with fading novelty.
+    Retention after fee restoration remains unknown.
+    """)
+    st.caption("Two-sided normal tests, customer-level standard errors and delta method for ratios. Intervals are pointwise. Secondary tests are exploratory. Shared capacity may affect both groups.")
+
+with report:
+    from pathlib import Path
+    st.caption("Full study · Zippto Night Owl v1.1 · All amounts in INR · Sidebar filters do not change these results.")
+    st.subheader("CFO memo")
+    st.markdown("""
+**Restore the ₹25 fee. Keep Bengaluru open and review Mumbai after four paid weeks.**
+Test fewer night stores in Gurugram and Hyderabad before renewing those shifts.
+
+1. Night delivery lost ₹6,31,513 in eight weeks. Only one of 16 stores covered its night costs.
+2. Free delivery lifted orders per user by 14.85%, but the gap fell from 29 per thousand users to nearly zero by week eight.
+3. Scaling control behaviour to each city suggests Bengaluru could earn ₹75,430 over eight weeks. Mumbai’s estimate of −₹6,086 has an interval spanning zero. The other two cities each lose over ₹2 lakh in the scenario.
+
+**Risks.** Fewer stores could lengthen routes and hurt reliability. Savings depend on which costs can be avoided. Both arms had night access. Test opening hours separately and track total day and night contribution before permanent closures.
+    """)
+    st.download_button("Download report · CFO memo on page 1", Path("NightShift.pdf").read_bytes(), "NightShift.pdf", "application/pdf")
+    st.subheader("Unit economics")
+    st.write("Night orders lost ₹21.52 each. Day orders earned ₹97.17. Revenue = 22% × (GMV − discount) + delivery fee. Deduct the local hourly rider rate, ₹7 packaging and the store allocation.")
+    st.caption("Night average per order: ₹113.71 revenue − ₹58 rider − ₹7 packaging − ₹70.23 store. Refunds reduce net GMV separately under the supplied cost sheet.")
+    bridge = pd.read_csv("economics.csv").drop(columns=["total","adjusted"]).rename(columns={"basket":"GMV","pack":"packaging","cm":"CM/order"})
+    st.dataframe(bridge.round(2), hide_index=True, width="stretch")
+    st.write("The calendar covers 16 enabled stores × 56 nights × ₹2,300 = ₹20,60,800. Each store-night splits its cost across its deliveries. Zero shifts were empty. The model pools any idle costs within the same city-week.")
+    with st.expander("Hourly costs and contribution by city"):
+        hourly = pd.read_csv("hourly.csv")
+        market = st.selectbox("Hourly breakdown", ["All cities"] + sorted(hourly.city.unique()))
+        st.dataframe((hourly if market == "All cities" else hourly[hourly.city == market]).round(2), hide_index=True, width="stretch")
+    st.subheader("Data quality")
+    audit = [
+        ["Convert UTC to IST (+05:30)",340249,102224,340249],
+        ["Use store city for 13 spellings",340249,102359,340249],
+        ["Keep one event per ID",340249,3702,336547],
+        ["Exclude test events",336547,900,335647],
+        ["Exclude cancellations",335647,8661,326986],
+        ["Link negative refunds to deliveries",326986,10005,316981],
+        ["From 28 September 2026",316981,143255,173726],
+    ]
+    st.dataframe(pd.DataFrame(audit, columns=["Action","Before","Affected","After"]), hide_index=True,width="stretch")
+    st.write("The first two checks overlap and count raw defects. Of 917 raw test flags, 17 were duplicates. App times are local. Ignoring the UTC offset changes 17,710 raw day/night labels. Night includes midnight and excludes 04:00 IST. Each −R refund matched one delivery using its original sale ID. Subtract its magnitude once without counting another order.")
+    st.subheader("12 answers and SQL")
+    st.caption("Run model.sql first in DuckDB. Expand each row below the table to read its full query. Q12 lists free delivery, control, then relative lift.")
+    answers = pd.read_csv("answers.csv")
+    answers.insert(0,"Q",range(1,13))
+    st.dataframe(answers, hide_index=True,width="stretch")
+    st.download_button("Download answer table with SQL",Path("answers.csv").read_bytes(),"answers.csv","text/csv")
+    with st.expander("Setup · model.sql"):
+        st.code(Path("model.sql").read_text(), language="sql")
+    for number, measure, answer, sql in answers.itertuples(index=False,name=None):
+        with st.expander(f"{number}. {measure}"):
+            st.write(answer)
+            st.code(sql, language="sql")
+    st.subheader("AI use and verification")
+    st.write("AI helped write the SQL, Python tests, dashboard and report. The first deduplication used SELECT DISTINCT and left 339,116 rows for 336,547 event IDs. Order O0000129 appeared at 01:39:24 UTC and 07:09:24 IST with different city spellings. Comparing normalized timestamps and transaction fields confirmed 336,547 unique events. The corrected model keeps one per ID. Checks also reconcile the refund count, store bill and aggregate margin.")
+    st.subheader("Daytime activity and four-week forecast")
+    st.write("Night buyers averaged 3.439 daytime orders versus 3.437 for other assigned users. This is descriptive. The randomized daytime difference was +0.033 orders per user (95% CI −0.026 to +0.091).")
+    st.dataframe(pd.read_csv("forecast.csv"),hide_index=True,width="stretch")
+    st.caption("Under the existing fee mix, repeating the last week forecasts 14,152 deliveries. In four rolling one-week tests this missed by 55 orders on average versus 89 for the trailing four-week mean. Reforecast if fees or coverage change.")
